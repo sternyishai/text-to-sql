@@ -43,5 +43,10 @@ Interview task. Deliverable: 2 Excalidraw diagrams, read by a technical intervie
   - New branch: pick finds no fitting table -> back to clarify.
   - Eval lane: table selection = recall@k on candidates (k = smallest with >=95% recall) + precision/recall of the final pick, on the held-out golden split.
 
+- Eval set: YAML files in the git repo, versioned with the prompts. Evals are for testing/evaluation, not business data, so they are NOT in the App DB. Holds the held-out golden split (question, expected tables, gold SQL), harmful queries for the validator, and ambiguous/clear questions for clarify.
+- Eval triggers: a prompt change, a model change, a schema change.
+- Feedback loop: thumbs-down in the question log -> human review -> new YAML eval case committed to the repo.
+- Eval runner: a Cloud Run Job that loads the YAML eval set from the repo and runs each step's eval against the real pipeline, the read replica and the LLM API. Triggers: CI (Cloud Build) on commits that change prompts or the model config; the indexing job tells CI after it re-indexes changed tables. Results go to the CI report; a failed eval blocks the release. Runs started by a schema change raise an alert in Cloud Logging (there's no release to block).
+
 ## Open
 - None.
