@@ -17,13 +17,14 @@ Interview task. Deliverable: 2 Excalidraw diagrams, read by a technical intervie
 - Flow rules: clarify step BEFORE table selection (one targeted question); validate/execute failure -> error goes back to SQL gen, max 2 retries, then a polite failure showing what was tried; empty result is a valid answer (report says no rows matched + filters used).
 - DB: Cloud SQL for PostgreSQL + read replica (bot queries via read-only user). Embeddings stored with pgvector in Postgres (no separate vector DB).
 - LLM: provider-agnostic, called over the provider's API with API keys (Anthropic / OpenAI / Google...). No self-hosting, no GPUs.
+- Embeddings: note only: "needs an embedding provider (e.g. Google, OpenAI...)".
+- Embeddings location: pgvector tables in the business Postgres (primary), in a dedicated schema owned by the indexing job. The job's DB user can write ONLY to the tables it creates (separate from the bot's read-only user). They replicate to the read replica, where the bot reads them.
+- App DB: a small separate Cloud SQL Postgres for the question log + thumbs feedback (the bot's read-only user can't write to the business DB). No BigQuery anywhere.
 - Indexing job: Cloud Run Job. Runs once at setup to build the schema index (bootstrap), then Cloud Scheduler runs it monthly and re-indexes only tables whose schema changed.
 - Security plumbing: NOT drawn as boxes. Label on the connecting arrows: "assume all connections are secured (secrets, private networking, IAM)".
 - Observability: Cloud Logging + Cloud Trace; log per question: SQL, validator result, row count, latency, token cost, thumbs up/down.
 - Caching: no result cache. Use the LLM providers' prompt caching (stable schema/instructions first in the prompt). Note: "add Redis/Memorystore for repeated questions if needed".
+- Entry point: Exec's browser: "Chat UI (web app)" box (drawn separately, served by the Cloud Run service) -> HTTPS load balancer -> IAP (company SSO) -> Cloud Run backend.
 
 ## Open (grill next)
 - How to handle 100+ tables: DEFERRED to the end, research in a separate session. Leaning hybrid: schema retrieval + golden set of example question/SQL pairs.
-- Entry point: UI hosting + SSO (LB -> IAP -> Cloud Run vs static UI). Needs a simpler explanation.
-- Where pgvector lives: in the business DB, or a separate small app DB.
-- Where the question log is stored (Cloud SQL vs BigQuery).
