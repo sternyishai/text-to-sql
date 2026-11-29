@@ -25,6 +25,23 @@ Interview task. Deliverable: 2 Excalidraw diagrams, read by a technical intervie
 - Observability: Cloud Logging + Cloud Trace; log per question: SQL, validator result, row count, latency, token cost, thumbs up/down.
 - Caching: no result cache. Use the LLM providers' prompt caching (stable schema/instructions first in the prompt). Note: "add Redis/Memorystore for repeated questions if needed".
 - Entry point: Exec's browser: "Chat UI (web app)" box (drawn separately, served by the Cloud Run service) -> HTTPS load balancer -> IAP (company SSO) -> Cloud Run backend.
+- Table selection (100+ tables): two-stage hybrid. Retrieve candidates (schema + golden examples) -> expand with join graph -> LLM picks final tables -> SQL gen gets tables + allowed joins + golden examples as few-shot. Why: wrong tables are the main text-to-SQL failure; retrieval alone trades recall for noise; a 100+ table catalog is small enough that an LLM pick step is cheap (and prompt-cached).
+- What gets embedded (pgvector schema): (1) one table card per table: name, description, column names + short descriptions, sample values of low-cardinality columns (so "EMEA revenue" matches); (2) golden examples: the question is embedded, its SQL + tables used are stored alongside; (3) glossary entries: business term, definition, mapped tables/columns. No separate column embeddings.
+- Descriptions: key tables written by humans; the rest drafted by the LLM in the indexing job (from DDL, comments, sample rows, stats). Human edits always win and are never overwritten on re-index.
+- Curated inputs (golden question/SQL pairs, key-table descriptions, glossary): maintained by analysts, manually or by approving auto-suggestions (e.g. thumbs-up answers from the app DB, LLM-drafted descriptions). Diagram only notes this; storage not pinned. Golden set bootstraps with ~50-100 pairs from the data team and doubles as the eval set (held-out split for eval).
+- Joins: a join graph built by the indexing job, stored in the pgvector schema: declared FKs + LLM-inferred edges for missing FKs (name/type match, flagged "inferred") + weights favoring join paths used in golden SQL. At query time: add bridge tables on paths between candidates (max 2 hops); pass allowed joins to the LLM pick step and SQL gen. Why: bridge tables (e.g. customers between invoices and regions) are never named in the question; FKs alone break on real DBs; golden weights avoid wrong-but-shortest paths.
+- k and pick: candidates = top-10 table cards + tables used by top-3 golden examples + tables the matching glossary entries point to + bridge tables. LLM pick returns final tables (usually 2-6) with a reason each. k tuned via eval: smallest k with >=95% candidate recall. If the pick finds no table that fits -> back to clarify.
+- Semantic layer: not now. Diagram note: "future step: semantic layer (e.g. dbt metrics) for the most-asked KPIs".
+- Diagram changes, `architecture.excalidraw`:
+  - New box "Curated inputs" (golden pairs, key-table descriptions, glossary), note "analysts update manually or approve auto-suggestions (e.g. thumbs-up answers from the app DB)". Arrows: App DB -> curated inputs (suggestions); curated inputs -> indexing job.
+  - Indexing job label lists its steps: read schema/FKs/sample values -> LLM drafts missing descriptions (human ones win) -> infer missing join edges -> embed table cards, golden questions, glossary -> write to pgvector schema. Arrows: indexing job -> LLM API, -> embedding provider.
+  - pgvector schema label: table cards, golden examples, glossary, join graph.
+  - Arrow Cloud Run backend -> embedding provider ("embed question"), if not already there.
+  - Semantic-layer future note (above).
+- Diagram changes, `flow.excalidraw`:
+  - Table selection becomes 4 sub-steps: (1) embed question, retrieve top-10 table cards + top-3 golden examples + matching glossary entries -> (2) add bridge tables from join graph (max 2 hops) -> (3) LLM picks final tables (2-6) + allowed joins -> (4) pass tables, joins, golden few-shot to SQL gen.
+  - New branch: pick finds no fitting table -> back to clarify.
+  - Eval lane: table selection = recall@k on candidates (k = smallest with >=95% recall) + precision/recall of the final pick, on the held-out golden split.
 
-## Open (grill next)
-- How to handle 100+ tables: DEFERRED to the end, research in a separate session. Leaning hybrid: schema retrieval + golden set of example question/SQL pairs.
+## Open
+- None.
